@@ -1,3 +1,6 @@
+//! Exercise the full CLI privacy subprocess with an isolated server.
+#![cfg(not(feature = "compile-cli"))]
+
 use serde_json::{Value, json};
 use std::{collections::HashMap, fs, path::Path, time::Duration};
 use tokio::{

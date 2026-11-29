@@ -147,7 +147,7 @@ jobs:
             const pkg = {
               name: '@openviking/${{ matrix.npm_pkg }}',
               version: process.env.VERSION,
-              description: 'OpenViking retrieval and content-write CLI binary for ${{ matrix.npm_os }}-${{ matrix.npm_cpu }}',
+              description: 'OpenViking content and compilation CLI binary for ${{ matrix.npm_os }}-${{ matrix.npm_cpu }}',
               os: ['${{ matrix.npm_os }}'],
               cpu: ['${{ matrix.npm_cpu }}'],
               files: ['bin'],

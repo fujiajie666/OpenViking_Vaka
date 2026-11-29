@@ -53,7 +53,7 @@ pub async fn run(
         let accepted = client
             .create_compile(&sources, to.trim(), &skill, instruction, args.as_ref())
             .await?;
-        if !memory_mode {
+        if !cfg!(feature = "compile-cli") && !memory_mode {
             eprintln!(
                 "{}",
                 copy(

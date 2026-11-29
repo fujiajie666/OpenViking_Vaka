@@ -1,7 +1,7 @@
 {
   "name": "@openviking/compile",
   "version": "0.0.0",
-  "description": "OpenViking retrieval and content-write CLI for cloud agents",
+  "description": "OpenViking content and compilation CLI for cloud agents",
   "bin": {
     "ov": "bin/ov.mjs"
   },

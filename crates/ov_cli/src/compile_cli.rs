@@ -28,12 +28,12 @@ impl From<OutputArg> for OutputFormat {
     }
 }
 
-/// OpenViking retrieval and content-write CLI for cloud agents.
+/// OpenViking content and compilation CLI for cloud agents.
 #[derive(Parser)]
 #[command(name = "ov")]
-#[command(about = "OpenViking retrieval and content-write CLI for cloud agents")]
+#[command(about = "OpenViking content and compilation CLI for cloud agents")]
 #[command(version = env!("OPENVIKING_CLI_VERSION"))]
-#[command(arg_required_else_help = true)]
+#[command(arg_required_else_help = true, disable_help_subcommand = true)]
 struct CompileCli {
     /// Choose human-readable table output or machine-readable JSON.
     #[arg(short, long, value_enum, global = true, default_value = "table")]
@@ -57,7 +57,7 @@ struct CompileCli {
     command: CompileCommand,
 }
 
-/// Commands exposed by the compile CLI; mutations are limited to writing text content.
+/// Commands available to cloud agents for retrieving, managing, and compiling content.
 #[derive(Subcommand)]
 enum CompileCommand {
     /// Read file content (Level 2)
@@ -127,7 +127,7 @@ enum CompileCommand {
     },
     /// Run content pattern search
     Grep {
-        /// Target URI
+        /// Search root URI (repeat to search multiple roots)
         #[arg(
             short,
             long,
@@ -135,7 +135,7 @@ enum CompileCommand {
             value_name = "uri",
             help_heading = "Common options"
         )]
-        uri: String,
+        uri: Vec<String>,
         /// Excluded URI range. Any entry whose URI falls under this URI prefix is skipped
         #[arg(
             short = 'x',
@@ -213,7 +213,7 @@ enum CompileCommand {
         /// Glob pattern
         #[arg(value_name = "pattern")]
         pattern: String,
-        /// Search root URI
+        /// Search root URI (repeat to search multiple roots)
         #[arg(
             short,
             long,
@@ -221,7 +221,7 @@ enum CompileCommand {
             value_name = "uri",
             help_heading = "Common options"
         )]
-        uri: String,
+        uri: Vec<String>,
         /// Maximum number of results
         #[arg(
             short = 'n',
@@ -647,6 +647,86 @@ enum CompileCommand {
             help_heading = "Advanced options"
         )]
         events_time_decay_protection: Option<String>,
+        /// JSON args for keyword search: {"bm25_k1":1.2,"bm25_b":0.75,"post_process_input_limit":1000}
+        #[arg(long, value_name = "json", help_heading = "Advanced options")]
+        args: Option<String>,
+    },
+    /// Export context as .ovpack
+    Export {
+        /// Source URI
+        #[arg(value_name = "uri")]
+        uri: String,
+        /// Output .ovpack file path
+        #[arg(value_name = "output.ovpack")]
+        to: String,
+        /// Include dense vector snapshot when compatible metadata is available
+        #[arg(long, default_value_t = false, help_heading = "Common options")]
+        include_vectors: bool,
+    },
+    /// Download file to local path (supports binaries/images)
+    Get {
+        /// Viking URI
+        #[arg(value_name = "uri")]
+        uri: String,
+        /// Local path (must not exist yet)
+        #[arg(value_name = "local-path")]
+        local_path: String,
+    },
+    /// Create directory
+    Mkdir {
+        /// Directory URI to create
+        #[arg(value_name = "uri")]
+        uri: String,
+        /// Initial directory description
+        #[arg(long, value_name = "text", help_heading = "Common options")]
+        description: Option<String>,
+        /// ACL JSON, for example {"acl_mode":"restricted","entries":[]}
+        #[arg(long, value_parser = |s: &str| serde_json::from_str::<serde_json::Value>(s))]
+        acl: Option<serde_json::Value>,
+    },
+    /// Get resource metadata
+    Stat {
+        /// Viking URI to get metadata for
+        #[arg(value_name = "uri")]
+        uri: String,
+    },
+    /// Remove resource
+    #[command(alias = "del", alias = "delete")]
+    Rm {
+        /// Viking URI to remove
+        #[arg(value_name = "uri")]
+        uri: String,
+        /// Remove recursively
+        #[arg(short, long, help_heading = "Common options")]
+        recursive: bool,
+        /// Wait until semantic refresh is complete
+        #[arg(long, help_heading = "Common options")]
+        wait: bool,
+    },
+    /// Submit a compilation and return its task ID
+    Compile {
+        /// Source files or directories; repeat the flag or separate URIs with commas
+        #[arg(
+            long = "from",
+            required = true,
+            value_delimiter = ',',
+            value_name = "uri"
+        )]
+        from_uris: Vec<String>,
+        /// Directory for compiled output
+        #[arg(long, value_name = "uri")]
+        to: String,
+        /// Skill directory or SKILL.md URI
+        #[arg(long, value_name = "uri")]
+        skill: String,
+        /// Additional instructions for this compilation
+        #[arg(long, value_name = "text")]
+        instruction: Option<String>,
+    },
+    /// Check an asynchronous task
+    Task {
+        #[command(subcommand)]
+        action: CompileTaskCommand,
     },
     /// Query file and directory changes between snapshots
     Snapshot {
@@ -655,6 +735,17 @@ enum CompileCommand {
     },
     /// Quick health check
     Health,
+}
+
+/// Task operations exposed for tracking an asynchronous submission.
+#[derive(Subcommand)]
+enum CompileTaskCommand {
+    /// Show status of a specific task
+    Status {
+        /// Task ID returned by an asynchronous command, including compile
+        #[arg(value_name = "task-id")]
+        task_id: String,
+    },
 }
 
 /// Snapshot access is limited to reading file differences and changed source-file paths.
@@ -730,6 +821,53 @@ pub(super) async fn run() {
     );
 
     let result = match cli.command {
+        CompileCommand::Export {
+            uri,
+            to,
+            include_vectors,
+        } => handlers::handle_export(uri, to, include_vectors, ctx).await,
+        CompileCommand::Get { uri, local_path } => handlers::handle_get(uri, local_path, ctx).await,
+        CompileCommand::Mkdir {
+            uri,
+            description,
+            acl,
+        } => handlers::handle_mkdir(uri, description, acl, ctx).await,
+        CompileCommand::Stat { uri } => handlers::handle_stat(uri, ctx).await,
+        CompileCommand::Rm {
+            uri,
+            recursive,
+            wait,
+        } => handlers::handle_rm(uri, recursive, wait, ctx).await,
+        CompileCommand::Compile {
+            from_uris,
+            to,
+            skill,
+            instruction,
+        } => {
+            crate::commands::compile::run(
+                &ctx.get_client(),
+                from_uris,
+                Some(to),
+                skill,
+                instruction,
+                None,
+                None,
+                ctx.output_format,
+                ctx.compact,
+            )
+            .await
+        }
+        CompileCommand::Task {
+            action: CompileTaskCommand::Status { task_id },
+        } => {
+            crate::commands::task::status(
+                &ctx.get_client(),
+                &task_id,
+                ctx.output_format,
+                ctx.compact,
+            )
+            .await
+        }
         CompileCommand::Health => handlers::handle_health(ctx).await,
         CompileCommand::Snapshot { cmd } => {
             let cmd = match cmd {
@@ -792,7 +930,9 @@ pub(super) async fn run() {
                 from_file,
                 effective_mode,
                 wait,
+                false,
                 processing_mode,
+                false,
                 tags,
                 tag_mode,
                 acl,
@@ -954,6 +1094,7 @@ pub(super) async fn run() {
             tags,
             read_content,
             events_time_decay_protection,
+            args,
         } => {
             handlers::handle_search(
                 query,
@@ -971,6 +1112,7 @@ pub(super) async fn run() {
                 tags,
                 read_content,
                 events_time_decay_protection,
+                args,
                 ctx,
             )
             .await
@@ -1131,7 +1273,7 @@ mod tests {
     }
 
     #[test]
-    fn exposes_only_retrieval_content_write_snapshot_diffs_and_health() {
+    fn exposes_only_supported_commands() {
         let command = CompileCli::command();
         assert_eq!(command.get_name(), "ov");
 
@@ -1143,8 +1285,8 @@ mod tests {
         assert_eq!(
             names,
             [
-                "read", "write", "grep", "glob", "ls", "tree", "find", "search", "snapshot",
-                "health"
+                "read", "write", "grep", "glob", "ls", "tree", "find", "search", "export", "get",
+                "mkdir", "stat", "rm", "compile", "task", "snapshot", "health"
             ]
         );
         assert_eq!(
@@ -1175,7 +1317,8 @@ mod tests {
         let compile_cli = CompileCli::command();
 
         for name in [
-            "read", "write", "grep", "glob", "ls", "tree", "find", "search", "health",
+            "read", "write", "grep", "glob", "ls", "tree", "find", "search", "health", "export",
+            "get", "mkdir", "stat", "rm",
         ] {
             let full_command = full_cli
                 .get_subcommands()
@@ -1186,9 +1329,14 @@ mod tests {
                 .find(|command| command.get_name() == name)
                 .expect("selected command must exist in the compile CLI");
 
+            let mut expected = argument_contract(full_command);
+            if name == "write" {
+                expected
+                    .retain(|arg| !matches!(arg.id.as_str(), "use_snapshot" | "defer_processing"));
+            }
             assert_eq!(
                 argument_contract(compile_command),
-                argument_contract(full_command),
+                expected,
                 "argument contract differs for {name}"
             );
             assert_eq!(
@@ -1224,6 +1372,23 @@ mod tests {
             .expect("health command must accept JSON output");
         assert!(matches!(cli.command, CompileCommand::Health));
         assert!(matches!(cli.output, OutputArg::Json));
+    }
+
+    #[test]
+    fn parses_direct_compile_with_multiple_sources_and_optional_instruction() {
+        let args = [
+            "ov", "compile", "--from", "a", "--from", "b", "--to", "out", "--skill", "wiki",
+        ];
+        for instruction in [None, Some("summarize")] {
+            let extra = instruction.map(|text| ["--instruction", text]);
+            let cli =
+                CompileCli::try_parse_from(args.into_iter().chain(extra.into_iter().flatten()))
+                    .unwrap();
+            assert!(
+                matches!(cli.command, CompileCommand::Compile { from_uris, to, skill, instruction: parsed }
+                if from_uris == ["a", "b"] && to == "out" && skill == "wiki" && parsed.as_deref() == instruction)
+            );
+        }
     }
 
     #[test]
@@ -1321,7 +1486,23 @@ mod tests {
 
     #[test]
     fn rejects_other_mutating_and_administration_commands() {
-        assert!(CompileCli::try_parse_from(["ov", "rm", "viking://resources/a"]).is_err());
+        for args in [
+            vec!["help"],
+            vec!["task", "list"],
+            vec!["task", "cancel", "id"],
+            vec!["compile", "create"],
+            vec!["compile", "--compile-name", "wiki"],
+            vec!["write", "viking://resources/a", "--use-snapshot"],
+            vec!["write", "viking://resources/a", "--defer-processing"],
+        ] {
+            let error = CompileCli::try_parse_from(std::iter::once("ov").chain(args))
+                .err()
+                .unwrap();
+            assert!(matches!(
+                error.kind(),
+                clap::error::ErrorKind::UnknownArgument | clap::error::ErrorKind::InvalidSubcommand
+            ));
+        }
         assert!(CompileCli::try_parse_from(["ov", "config"]).is_err());
         assert!(CompileCli::try_parse_from(["ov", "mv", "a", "b"]).is_err());
         for command in ["commit", "restore", "ignore-set", "show", "log"] {

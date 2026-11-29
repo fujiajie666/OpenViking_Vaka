@@ -1,17 +1,17 @@
 # @openviking/compile
 
-OpenViking retrieval and content-write CLI for cloud agents. The package installs an `ov` command with seven retrieval commands, `snapshot diff`, `snapshot diff-paths`, and `write`; other mutation and administration commands are not included. Commands follow the same option contract and behavior as their counterparts in `@openviking/cli`.
+The package installs an `ov` command for cloud agents to retrieve and manage content, submit a compilation, and check its status.
 
 ## Install
 
 ```bash
-npm i -g @openviking/compile@0.1.11
+npm i -g @openviking/compile@0.1.12
 ```
 
 Do not install this package globally alongside `@openviking/cli`; both packages provide an executable named `ov`. Install one package globally, or run this restricted distribution in an isolated project with `npm exec`.
 
 ```bash
-npm exec --yes --package=@openviking/compile@0.1.11 -- ov --help
+npm exec --yes --package=@openviking/compile@0.1.12 -- ov --help
 ```
 
 ## Authentication
@@ -65,17 +65,34 @@ a different config file.
 | `ov search <query>` | Retrieve ranked hits or assembled context using semantic or keyword search |
 | `ov snapshot diff <uri> --to <ref>` | Compare one file between snapshots |
 | `ov snapshot diff-paths --paths <uris> --to <ref>` | List changed source files under directories between snapshots |
+| `ov export <uri> <local.ovpack>` | Save an OVPack archive, replacing the destination if it exists |
+| `ov get <uri> <local-path>` | Download a file to a new local path |
+| `ov mkdir <uri>` | Create a directory |
+| `ov stat <uri>` | Show resource metadata |
+| `ov compile --from <uri> --to <uri> --skill <uri>` | Submit a compilation and print its task ID |
+| `ov task status <task-id>` | Look up an asynchronous task |
+| `ov rm <uri> [--recursive]` | Remove a resource, optionally including its descendants |
+| `ov health` | Check service health |
 
-Run `ov <command> --help` for command-specific options. Add `--output json` for machine-readable output.
+Run `ov --help` for the command list or `ov <command> --help` for its options. Use `--output json` for structured results. `get` writes the downloaded bytes to disk and prints a confirmation.
 
 ```bash
 ov read viking://resources/notes.md --offset 10 --limit 20
 ov ls viking://resources --offset 0 --limit 50 --sort-by mtime --sort-order desc
 ov tree viking://resources --directories-only --include-overview
-ov grep --uri viking://resources "pattern" --before-context 2 --after-context 2
-ov search "deployment" --search-type keywords
+ov grep --uri viking://resources/docs --uri viking://resources/notes "pattern" --before-context 2 --after-context 2
+ov search "deployment" --search-type keywords --args '{"bm25_k1":1.2}'
 ov search "project context" --mode context
 ov find "recent events" --events-time-decay-protection 7d
+```
+
+Both `grep` and `glob` accept repeated `--uri` options. Compilation accepts repeated `--from` options and an optional instruction. Use the returned task ID to check progress.
+
+```bash
+ov compile --from viking://resources/docs --from viking://resources/notes \
+  --to viking://resources/wiki --skill viking://agent/skills/llm-wiki \
+  --instruction "Summarize the source material"
+ov task status <task-id>
 ```
 
 Listings preserve `has_more` in JSON output and display a pagination hint in table output when more entries are available.
