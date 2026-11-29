@@ -5,13 +5,13 @@ The package installs an `ov` command for cloud agents to retrieve and manage con
 ## Install
 
 ```bash
-npm i -g @openviking/compile@0.1.12
+npm i -g @openviking/compile@0.1.13
 ```
 
 Do not install this package globally alongside `@openviking/cli`; both packages provide an executable named `ov`. Install one package globally, or run this restricted distribution in an isolated project with `npm exec`.
 
 ```bash
-npm exec --yes --package=@openviking/compile@0.1.12 -- ov --help
+npm exec --yes --package=@openviking/compile@0.1.13 -- ov --help
 ```
 
 ## Authentication
@@ -34,12 +34,14 @@ Without a config file, the API endpoint defaults to:
 https://api.vikingdb.cn-beijing.volces.com/openviking
 ```
 
-Set the endpoint and custom request headers in `~/.openviking/ovcli.conf`.
+Set the endpoint, HTTP request timeout, and custom request headers in `~/.openviking/ovcli.conf`.
+The `timeout` value is a positive number of seconds and defaults to 60.
 A config file that omits `url` uses `http://127.0.0.1:1933`.
 
 ```json
 {
   "url": "https://openviking.example.com/openviking",
+  "timeout": 300,
   "extra_headers": {
     "X-Request-Source": "compile"
   }

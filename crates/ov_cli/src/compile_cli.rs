@@ -1161,7 +1161,7 @@ fn print_compile_error(command: &str, error: &Error, output_format: OutputFormat
     }
 }
 
-/// Build the request config from the profile URL and headers. API-key authentication uses the required environment key.
+/// Use the profile's endpoint, HTTP timeout, and headers with the required environment API key.
 fn runtime_config(api_key: Option<String>, profile: Option<Config>) -> Result<Config> {
     let api_key = api_key
         .map(|value| value.trim().to_string())
@@ -1176,9 +1176,10 @@ fn runtime_config(api_key: Option<String>, profile: Option<Config>) -> Result<Co
         .parse::<reqwest::header::HeaderValue>()
         .map_err(|_| Error::Config(format!("{OPENVIKING_API_KEY_ENV} is not a valid API key")))?;
 
-    let (service_url, extra_headers) = match profile {
-        Some(config) => (Some(config.url), config.extra_headers),
-        None => (None, None),
+    let defaults = Config::default();
+    let (service_url, extra_headers, timeout) = match profile {
+        Some(config) => (Some(config.url), config.extra_headers, config.timeout),
+        None => (None, None, defaults.timeout),
     };
     let service_url = service_url
         .map(|value| value.trim().trim_end_matches('/').to_string())
@@ -1203,13 +1204,16 @@ fn runtime_config(api_key: Option<String>, profile: Option<Config>) -> Result<Co
     });
     headers.insert(auth_header.to_string(), authorization);
 
-    Ok(Config {
+    let config = Config {
         url: service_url,
+        timeout,
         api_key: None,
         extra_headers: Some(headers),
         echo_command: false,
-        ..Config::default()
-    })
+        ..defaults
+    };
+    config.validate_runtime_values()?;
+    Ok(config)
 }
 
 #[cfg(test)]
@@ -1610,12 +1614,14 @@ mod tests {
             Some("  secret  ".to_string()),
             Some(Config {
                 url: " https://stg.example.com/openviking/ ".to_string(),
+                timeout: 300.0,
                 ..Config::default()
             }),
         )
         .expect("valid config");
 
         assert_eq!(config.url, "https://stg.example.com/openviking");
+        assert_eq!(config.timeout, 300.0);
         assert!(config.api_key.is_none());
         assert_eq!(
             config
@@ -1633,6 +1639,7 @@ mod tests {
         let default_config =
             runtime_config(Some("secret".to_string()), None).expect("valid config");
         assert_eq!(default_config.url, OPENVIKING_COMPILE_URL);
+        assert_eq!(default_config.timeout, 60.0);
     }
 
     #[test]
