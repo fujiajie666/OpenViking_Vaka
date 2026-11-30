@@ -703,6 +703,8 @@ enum CompileCommand {
         #[arg(long, help_heading = "Common options")]
         wait: bool,
     },
+    /// Add skills from a local file, directory, repository, or raw content
+    AddSkill(crate::cli::SkillAddArgs),
     /// Submit a compilation and return its task ID
     Compile {
         /// Source files or directories; repeat the flag or separate URIs with commas
@@ -821,6 +823,9 @@ pub(super) async fn run() {
     );
 
     let result = match cli.command {
+        CompileCommand::AddSkill(args) => {
+            handlers::handle_add_skill(args, Default::default(), ctx).await
+        }
         CompileCommand::Export {
             uri,
             to,
@@ -1289,8 +1294,24 @@ mod tests {
         assert_eq!(
             names,
             [
-                "read", "write", "grep", "glob", "ls", "tree", "find", "search", "export", "get",
-                "mkdir", "stat", "rm", "compile", "task", "snapshot", "health"
+                "read",
+                "write",
+                "grep",
+                "glob",
+                "ls",
+                "tree",
+                "find",
+                "search",
+                "export",
+                "get",
+                "mkdir",
+                "stat",
+                "rm",
+                "add-skill",
+                "compile",
+                "task",
+                "snapshot",
+                "health"
             ]
         );
         assert_eq!(
@@ -1321,8 +1342,21 @@ mod tests {
         let compile_cli = CompileCli::command();
 
         for name in [
-            "read", "write", "grep", "glob", "ls", "tree", "find", "search", "health", "export",
-            "get", "mkdir", "stat", "rm",
+            "read",
+            "write",
+            "grep",
+            "glob",
+            "ls",
+            "tree",
+            "find",
+            "search",
+            "health",
+            "export",
+            "get",
+            "mkdir",
+            "stat",
+            "rm",
+            "add-skill",
         ] {
             let full_command = full_cli
                 .get_subcommands()

@@ -79,6 +79,9 @@ pub async fn add(
 
     if !wait && matches!(output_format, OutputFormat::Table) {
         eprintln!("Note: Skill processing may continue in the background.");
+        #[cfg(feature = "compile-cli")]
+        eprintln!("Use 'ov task status <task_id>' to check progress.");
+        #[cfg(not(feature = "compile-cli"))]
         eprintln!(
             "Use 'ov task status <task_id>' to check progress, or 'ov task list' to see all tasks."
         );

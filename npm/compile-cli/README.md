@@ -5,13 +5,13 @@ The package installs an `ov` command for cloud agents to retrieve and manage con
 ## Install
 
 ```bash
-npm i -g @openviking/compile@0.1.13
+npm i -g @openviking/compile@0.1.14
 ```
 
 Do not install this package globally alongside `@openviking/cli`; both packages provide an executable named `ov`. Install one package globally, or run this restricted distribution in an isolated project with `npm exec`.
 
 ```bash
-npm exec --yes --package=@openviking/compile@0.1.13 -- ov --help
+npm exec --yes --package=@openviking/compile@0.1.14 -- ov --help
 ```
 
 ## Authentication
@@ -71,6 +71,7 @@ a different config file.
 | `ov get <uri> <local-path>` | Download a file to a new local path |
 | `ov mkdir <uri>` | Create a directory |
 | `ov stat <uri>` | Show resource metadata |
+| `ov add-skill <source>` | Install skills from a local file or directory, a Git source, or raw content |
 | `ov compile --from <uri> --to <uri> --skill <uri>` | Submit a compilation and print its task ID |
 | `ov task status <task-id>` | Look up an asynchronous task |
 | `ov rm <uri> [--recursive]` | Remove a resource, optionally including its descendants |
@@ -91,6 +92,7 @@ ov find "recent events" --events-time-decay-protection 7d
 Both `grep` and `glob` accept repeated `--uri` options. Compilation accepts repeated `--from` options and an optional instruction. Use the returned task ID to check progress.
 
 ```bash
+ov add-skill ./llm-wiki --parent-auto-create viking://agent/skills --yes --wait
 ov compile --from viking://resources/docs --from viking://resources/notes \
   --to viking://resources/wiki --skill viking://agent/skills/llm-wiki \
   --instruction "Summarize the source material"
