@@ -99,9 +99,9 @@ Both ordinary execution forms validate the target and create its directory if ne
 
 Scheduling controls are rejected by the execution endpoint. `args.mode`, `last_compile_time`, `changes`, and `operation_id` are not public execution controls. OpenViking owns the execution plan.
 
-In VikingBot Simple mode, a positive JSON integer in `args.loop_turn` sets the task's maximum number of rounds to `max(150, loop_turn)`. For example, `--args '{"loop_turn":300}'` allows up to 300 rounds. Tasks can finish earlier. Omitted, non-integer, or non-positive values use the service default (normally 150 rounds). Complex mode ignores this argument.
+A positive JSON integer in `args.loop_turn` raises the turn budget of every compile worker to `max(150, loop_turn)`. For example, `--args '{"loop_turn":300}'` allows each worker up to 300 rounds. Workers can finish earlier. Omitted, non-integer, or non-positive values use the service default.
 
-VikingBot Simple and Complex modes start a local conversation with the first task ID. Pass `--args '{"session-id":"cmp_…"}'` on a later run to continue that conversation. Each run has its own task ID for polling and cancellation. The session JSONL records parallel worker turns with their assignment identifiers.
+VikingBot starts a local conversation with the first task ID. Pass `--args '{"session-id":"cmp_…"}'` on a later run to continue that conversation. Each run has its own task ID for polling and cancellation. The session JSONL records parallel worker turns with their assignment identifiers.
 
 Every accepted execution returns `202 Accepted` with the ordinary TaskRecord:
 

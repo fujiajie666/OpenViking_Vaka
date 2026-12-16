@@ -1003,7 +1003,8 @@ Set the number of concurrent workers per Resource Compile task and stage, for bo
       "map_concurrency": 8,
       "shuffle_concurrency": 4,
       "shuffle_batch_size": 4,
-      "reduce_concurrency": 6
+      "reduce_concurrency": 6,
+      "shard_chars": 40000
     }
   }
 }
@@ -1013,6 +1014,7 @@ Set the number of concurrent workers per Resource Compile task and stage, for bo
 |-------|---------|-------------|
 | `worker_concurrency` | `3` | Concurrent workers per Compile task, independent of `vlm.max_concurrent` |
 | `map_concurrency` | Inherits `worker_concurrency` | Concurrent Map extraction jobs |
+| `shard_chars` | `40000` | Maximum source text, with repeated context, given to one Map worker; small files share a shard |
 | `shuffle_concurrency` | Inherits `worker_concurrency` | Concurrent Shuffle routing jobs and embedding batches |
 | `shuffle_batch_size` | `4` | Maximum primary records per routing request, independent of concurrency and the soft character budget |
 | `reduce_concurrency` | Inherits `worker_concurrency` | Concurrent Reduce jobs; final same-path candidate merges reuse this value |

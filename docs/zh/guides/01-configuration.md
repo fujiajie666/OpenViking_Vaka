@@ -991,7 +991,8 @@ VLM 的 `model` 填写对应的方舟模型 endpoint ID。`video_fps` 仅用于�
       "map_concurrency": 8,
       "shuffle_concurrency": 4,
       "shuffle_batch_size": 4,
-      "reduce_concurrency": 6
+      "reduce_concurrency": 6,
+      "shard_chars": 40000
     }
   }
 }
@@ -1001,6 +1002,7 @@ VLM 的 `model` 填写对应的方舟模型 endpoint ID。`video_fps` 仅用于�
 |------|--------|------|
 | `worker_concurrency` | `3` | 单个 Compile 任务的并发工作数，与 `vlm.max_concurrent` 独立 |
 | `map_concurrency` | 继承 `worker_concurrency` | Map 提取工作并发数 |
+| `shard_chars` | `40000` | 单个 Map worker 分到的源文本上限（含重复上下文）；小文件共用一个分片 |
 | `shuffle_concurrency` | 继承 `worker_concurrency` | Shuffle 路由工作及 embedding 批次并发数 |
 | `shuffle_batch_size` | `4` | 每次 Shuffle 路由请求的主记录数上限；与并发数、字符软预算独立 |
 | `reduce_concurrency` | 继承 `worker_concurrency` | Reduce 工作并发数；同路径候选的最终 merge 复用此值 |

@@ -98,9 +98,9 @@ POST /api/v1/compile
 
 执行接口拒绝调度控制。`args.mode`、`last_compile_time`、`changes` 和 `operation_id` 不是公开执行参数；执行计划由 OpenViking 生成。
 
-VikingBot Simple 模式接受正整数 `args.loop_turn`，将本次任务的最大轮数设为 `max(150, loop_turn)`，任务可以提前完成。例如 `--args '{"loop_turn":300}'` 允许最多 300 轮。省略或传入其他类型、非正数时沿用服务默认上限（通常为 150 轮）。Complex 模式忽略此参数。
+正整数 `args.loop_turn` 把本次任务每个编译 worker 的轮数上限提高到 `max(150, loop_turn)`，worker 可以提前完成。例如 `--args '{"loop_turn":300}'` 允许每个 worker 最多 300 轮。省略或传入其他类型、非正数时沿用服务默认上限。
 
-VikingBot 的 Simple 和 Complex 模式均以首次任务 ID 创建本地会话。后续运行传入 `--args '{"session-id":"cmp_…"}'` 即可继续该会话。每次运行都有独立的任务 ID，供查询和取消使用。并发 worker 的轮次按分工标识写入同一份会话 JSONL。
+VikingBot 以首次任务 ID 创建本地会话。后续运行传入 `--args '{"session-id":"cmp_…"}'` 即可继续该会话。每次运行都有独立的任务 ID，供查询和取消使用。并发 worker 的轮次按分工标识写入同一份会话 JSONL。
 
 每次成功受理均返回 `202 Accepted` 和通用 TaskRecord：
 
