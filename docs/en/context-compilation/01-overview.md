@@ -65,33 +65,22 @@ Besides compiling source material into new knowledge artifacts with a Skill, `ov
 - Paths beginning with `examples/...` are relative to the repository. Download the [OpenViking repository](https://github.com/volcengine/OpenViking) and run the commands from its root.
 - Python 3 for the visualization scripts. The [LLM Wiki script](https://github.com/volcengine/OpenViking/blob/main/examples/compile/graph-show/llm-wiki/wiki_graph.py) also requires the `openviking` Python package.
 
-## Using VikingBot to compile with a Skill that includes scripts
+## Tell the pipeline how a Skill works
 
-If the Skill needs to run a script during compilation. Choose where the script will run, merge the corresponding settings below into your existing `ov.conf`, and restart VikingBot.
+The built-in pipeline gives each source shard to one worker. A compile with several shards then groups the drafts and merges the drafts that cover one subject. By default a planner model reads the Skill and writes the instructions of each stage. A Skill can declare its own worker procedures in the frontmatter of `SKILL.md`:
 
-**Run on the host (Direct).** Direct is the default backend. Scripts run with the permissions of the VikingBot process. For a trusted Skill, enable `allow_compile_exec`. If you have explicitly disabled `allow_exec` under the same node, set it back to its default value of `true`.
-
-```json
-{
-  "bot": {
-    "sandbox": {
-      "backends": {
-        "direct": { "allow_compile_exec": true }
-      }
-    }
-  }
-}
+```yaml
+compile:
+  map: [references/write-pages.md, references/conflict-spec.md]
+  reduce: [references/merge-pages.md, references/conflict-spec.md]
+  root_index: true
 ```
 
-**Run in a container (OpenSandbox).** For a locally managed OpenSandbox, start Docker and select the `opensandbox` backend. Make sure the interpreter and commands the script uses are available inside the container.
+- `map` and `reduce` list the Skill files that hold the procedure of a worker in that stage. Their text becomes the stage task of the worker.
+- With `map` set, no planner call is made. A compile with one shard goes from Map straight to publication.
+- `root_index: true` makes the pipeline write the root `index.md` from the pages, so no worker writes it.
 
-```json
-{
-  "bot": {
-    "sandbox": { "backend": "opensandbox" }
-  }
-}
-```
+A worker may leave a `result.json` next to its pages. The pipeline passes it to the merge stage and never publishes it. Workers have no shell: the LLM Wiki Skill uses `scripts/write_wiki.py` only when one agent runs the whole compile in a runtime that provides a shell.
 
 ## Related docs
 

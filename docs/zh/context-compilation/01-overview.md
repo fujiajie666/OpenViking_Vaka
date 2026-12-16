@@ -65,34 +65,22 @@ Skill 决定输出内容和结构。仓库提供以下示例，其中 LLM Wiki �
 - 示例中的 `examples/...` 是仓库相对路径。先下载 [OpenViking 仓库](https://github.com/volcengine/OpenViking)，在仓库根目录运行命令。
 - 可视化脚本需要 Python 3。[LLM Wiki 脚本](https://github.com/volcengine/OpenViking/blob/main/examples/compile/graph-show/llm-wiki/wiki_graph.py)还需要 `openviking` Python 包。
 
-## 使用 VikingBot 编译的 Skill 里带有脚本时的特殊说明
+## 向管线声明 Skill 的工作方式
 
-如果 Skill 要在编译过程中运行脚本，按脚本的运行位置选择以下一种配置，合并到现有 `ov.conf` 后重启 VikingBot。
+内置管线把每个来源分片交给一个 worker；分片多于一个时，管线先给草稿分组，再把讲同一主题的草稿合并。默认由一个规划模型读取 Skill 并写出各阶段的指令。Skill 也可以在 `SKILL.md` 的 frontmatter 里声明自己的 worker 流程：
 
-**在宿主机运行（Direct）**。Direct 是默认后端，脚本以 VikingBot 进程的权限运行。对可信的 Skill，开启 `allow_compile_exec` 即可。如果显式关闭过同一节点下的 `allow_exec`，也需要将它设为 `true`（默认值）。
-
-```json
-{
-  "bot": {
-    "sandbox": {
-      "backends": {
-        "direct": { "allow_compile_exec": true }
-      }
-    }
-  }
-}
+```yaml
+compile:
+  map: [references/write-pages.md, references/conflict-spec.md]
+  reduce: [references/merge-pages.md, references/conflict-spec.md]
+  root_index: true
 ```
 
-**在容器中运行（OpenSandbox）**。使用本机托管的 OpenSandbox 时，先启动 Docker，再选择 `opensandbox` 后端。确保脚本所需的解释器和命令在容器内可用。
+- `map` 和 `reduce` 列出该阶段 worker 要遵循的 Skill 文件，文件正文就是该 worker 的阶段任务。
+- 声明了 `map` 就不再调用规划模型。只有一个分片的编译从 Map 直接进入发布。
+- `root_index: true` 时，管线根据页面写出根索引 `index.md`，worker 不写它。
 
-```json
-{
-  "bot": {
-    "sandbox": { "backend": "opensandbox" }
-  }
-}
-```
-
+worker 可以在页面旁写一个 `result.json`，管线把它交给合并阶段，不会发布它。worker 没有 shell：只有在提供 shell 的运行时里由单个 agent 执行整个编译时，LLM Wiki Skill 才会用到 `scripts/write_wiki.py`。
 
 ## 相关文档
 
