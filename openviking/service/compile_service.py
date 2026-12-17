@@ -38,7 +38,6 @@ from openviking.service.external_task_service import (
     ENQUEUE_FAILURE,
     ExternalTaskCancellation,
     ExternalTaskError,
-    ExternalTaskRetryExhaustedError,
     ExternalTaskService,
     ExternalTaskSnapshot,
 )
@@ -999,23 +998,7 @@ class CompileService:
             if failure is not None
             else ExternalTaskSnapshot(status="cancelled")
         )
-        rejected = (
-            task.stage == "submitting"
-            and isinstance(failure, ExternalTaskError)
-            and not isinstance(failure, ExternalTaskRetryExhaustedError)
-            and not failure.transient
-            and (
-                failure.http_status in {401, 403}
-                or failure.code
-                in {
-                    "INVALID_ARGUMENT",
-                    "NOT_FOUND",
-                    "PERMISSION_DENIED",
-                    "UNAUTHENTICATED",
-                    "OperationConflict",
-                }
-            )
-        )
+        rejected = task.stage == "submitting" and failure is not None
         if external_task_id is None and (task.stage in {None, "queued"} or rejected):
             return ExternalTaskCancellation(None, outcome)
         if external_task_id is None:

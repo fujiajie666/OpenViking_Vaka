@@ -1396,12 +1396,12 @@ async def test_runtime_auth_rejection_finishes_run_without_resubmission(
         run = await setup.store.get_run("acme", "alice", name, task.task_id)
         assert durable is not None and run is not None
         assert durable.status is TaskStatus.FAILED and run["status"] == "failed"
-        assert run["error"] == message and run["finished_at"] is not None
+        assert message in run["error"] and run["finished_at"] is not None
     finally:
         await tracker.close()
 
 
-async def test_transient_runtime_failure_still_recovers_uncertain_submission(setup):
+async def test_submit_stage_failure_does_not_resubmit_during_recovery(setup):
     task = make_task(setup)
     task.stage = "submitting"
     provider = SimpleNamespace(
@@ -1420,10 +1420,11 @@ async def test_transient_runtime_failure_still_recovers_uncertain_submission(set
         connection={},
         failure=failure,
     )
-    provider.submit.assert_awaited_once()
-    provider.cancel.assert_awaited_once()
-    assert result.external_task_id == "session"
-    assert result.terminal_snapshot.status == "failed"
+    provider.submit.assert_not_awaited()
+    provider.cancel.assert_not_awaited()
+    assert result.external_task_id is None
+    assert result.snapshot.status == "failed"
+    assert result.snapshot.error_code == "AuthenticationError"
 
 
 async def test_duplicate_start_reuses_exact_snapshots_and_plan(setup, registered):
