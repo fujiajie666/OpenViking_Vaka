@@ -23,7 +23,7 @@ from openviking.service.compile_service import (
     CompileSessionStatus,
 )
 from openviking.service.compile_targets import new_record, parse_schedule
-from openviking.service.external_task_service import CompileDependencyFailure
+from openviking.service.external_task_service import ExternalTaskError
 from openviking.service.task_tracker import get_task_tracker
 from openviking.storage.errors import ResourceBusyError
 from openviking.storage.queuefs import get_queue_manager
@@ -81,17 +81,18 @@ async def test_compile_rejects_root_sources(service, client, source, saved):
 
 @pytest.mark.parametrize("body", [b'{"error":{"message":"Ark unavailable"}}', b"unavailable"])
 async def test_compile_runtime_424_is_non_retryable(service, monkeypatch, body):
-    """Runtime 424 preserves request context even when the response is not JSON."""
+    """Runtime 424 is a non-retryable external task failure even when the response is not JSON."""
     service.compile.configure_local_backend("http://localhost:1", "")
     request = AsyncMock(return_value=httpx.Response(424, content=body))
     monkeypatch.setattr(httpx.AsyncClient, "request", request)
-    with pytest.raises(CompileDependencyFailure, match=r"HTTP 424 /runtime/v1/tasks/status") as exc:
+    with pytest.raises(ExternalTaskError) as exc:
         await service.compile._client().get("session", connection={"request_id": "request-424"})
-    assert exc.value.code == "CompileDependencyFailed"
+    assert exc.value.code == "FAILED_PRECONDITION"
     assert exc.value.transient is False
-    assert "request_id=request-424" in str(exc.value)
-    reason = "Ark unavailable" if body.startswith(b"{") else "Compile dependency failed"
+    reason = "Ark unavailable" if body.startswith(b"{") else "Compile API request failed"
     assert reason in str(exc.value)
+    assert "HTTP 424 /runtime/v1/tasks/status" in str(exc.value)
+    assert "request_id=request-424" in str(exc.value)
 
 
 @pytest.mark.parametrize(
@@ -935,9 +936,28 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
                 request = AsyncMock(return_value=httpx.Response(status, json=body))
                 fault.setattr(httpx.AsyncClient, "request", request)
                 fault.setattr(runtime, method, getattr(runtime_client(), method), raising=False)
+                if method == "get":
+                    fault.setattr(
+                        runtime, "cancel", getattr(runtime_client(), "cancel"), raising=False
+                    )
+                if method != "create":
+                    fault.setattr(
+                        runtime, "archive", getattr(runtime_client(), "archive"), raising=False
+                    )
             await service.compile._tasks.execute(task_id, **owner)
             if failure:
-                request.assert_awaited_once()
+                expected_requests = {"create": 1, "get": 3, "cancel": 2}[method]
+                assert request.await_count == expected_requests
+                if method != "create":
+                    paths = [
+                        call.args[1].rsplit("/runtime/v1/", 1)[-1]
+                        for call in request.await_args_list
+                    ]
+                    assert paths == (
+                        ["tasks/status", "tasks/cancel", "tasks/archive"]
+                        if method == "get"
+                        else ["tasks/cancel", "tasks/archive"]
+                    )
         if cancelling:
             await tracker.mark_work_done(task_id, "compile", **owner)
         for call in commit.await_args_list:
@@ -1030,7 +1050,7 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
 
     if runtime_failure:
         assert failed_run["status"] == "failed"
-        reason = f"HTTP {runtime_failure[1]}"
+        reason = "Runtime request failed"
         assert reason in failed.error and reason in failed_run["error"]
         runtime.status, runtime.get.side_effect = "completed", None
         runtime.get.return_value = CompileSessionStatus(status="completed", stage="done")

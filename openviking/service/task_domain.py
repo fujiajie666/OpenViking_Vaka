@@ -16,6 +16,8 @@ from typing import Any, Dict, Iterable, Optional
 from openviking.service.task_events import append_task_event
 from openviking_cli.exceptions import OpenVikingError, ProcessingError
 
+TERMINAL_FAILURE_AUTH_KEY = "external_terminal_failure"
+
 
 class TaskStatus(str, Enum):
     PENDING = "pending"
@@ -285,13 +287,6 @@ class TaskRecord:
             "updated_at_iso": datetime.fromtimestamp(self.updated_at, tz=timezone.utc).isoformat(),
         }
 
-    def has_compile_dependency_failure(self) -> bool:
-        """A checkpointed Runtime failure takes precedence over a Compile cancellation."""
-        return self.task_type == "compile" and self.meta.get("compile_runtime_http_status") in (
-            404,
-            424,
-        )
-
     def is_terminal(self) -> bool:
         return self.status in TERMINAL_TASK_STATUSES
 
@@ -537,8 +532,9 @@ def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
         and isinstance(task.result, dict)
         and task.result.get("rollback_incomplete") is True
     )
+    terminal_failure = task.auth.get(TERMINAL_FAILURE_AUTH_KEY) is True
     if task.status == TaskStatus.CANCELLING and not (
-        task.error and (task.has_compile_dependency_failure() or rollback_failed)
+        task.error and (terminal_failure or rollback_failed)
     ):
         task.status = TaskStatus.CANCELLED
     else:

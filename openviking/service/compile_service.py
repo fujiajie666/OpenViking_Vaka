@@ -9,6 +9,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
+from http import HTTPStatus
 from typing import Any, Mapping
 
 import httpx
@@ -35,10 +36,8 @@ from openviking.service.compile_targets import (
 )
 from openviking.service.external_task_service import (
     ENQUEUE_FAILURE,
-    CompileDependencyFailure,
     ExternalTaskCancellation,
     ExternalTaskError,
-    ExternalTaskRetryExhaustedError,
     ExternalTaskService,
     ExternalTaskSnapshot,
 )
@@ -47,6 +46,7 @@ from openviking.service.memory_compile import MemoryCompileRunner
 from openviking.service.task_domain import sanitize_task_result
 from openviking.service.task_tracker import TaskRecord
 from openviking.storage.acl import AclAction
+from openviking.utils.exceptions import error_code_from_http_status
 from openviking.utils.path_safety import normalize_storage_target_uri
 from openviking_cli.exceptions import (
     ConflictError,
@@ -65,6 +65,13 @@ logger = get_logger(__name__)
 
 _ACTIVE_STATUSES = frozenset({"accepted", "pending", "running", "committing"})
 _TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
+_RETRYABLE_CLIENT_STATUSES = frozenset(
+    {
+        HTTPStatus.REQUEST_TIMEOUT.value,
+        HTTPStatus.TOO_EARLY.value,
+        HTTPStatus.TOO_MANY_REQUESTS.value,
+    }
+)
 _MAX_SOURCE_DIRECTORIES = 100
 
 # Sentinel --skill value that routes a Compile request to in-process memory
@@ -434,36 +441,21 @@ class CompileAPIClient:
         detail = body.get("detail") if isinstance(body, dict) else None
         error = body.get("error") if isinstance(body, dict) else None
         source = detail if isinstance(detail, dict) else error if isinstance(error, dict) else {}
-        status = response.status_code
-        runtime_not_found = status == 404 and path in {
-            "/runtime/v1/tasks",
-            "/runtime/v1/tasks/status",
-            "/runtime/v1/tasks/cancel",
-        }
-        if status == 424 or runtime_not_found:
-            request_id = (
-                body.get("request_id") if isinstance(body, dict) else None
-            ) or headers.get("X-Tt-Logid")
-            detail_message = source.get("message") or (detail if isinstance(detail, str) else None)
-            default_message = (
-                "Compile Runtime resource not found"
-                if runtime_not_found
-                else "Compile dependency failed"
-            )
-            reason = f"HTTP {status} {path}: {detail_message or default_message}"
-            if request_id and str(request_id) not in reason:
-                reason += f" (request_id={request_id})"
-            default_code = "NOT_FOUND" if runtime_not_found else "CompileDependencyFailed"
-            raise CompileDependencyFailure(
-                str(source.get("code") or default_code), reason, http_status=status
-            )
-        default_code = "UNAVAILABLE" if response.status_code >= 500 else "INVALID_ARGUMENT"
+        request_id = (
+            body.get("request_id") if isinstance(body, dict) else None
+        ) or headers.get("X-Tt-Logid")
+        status_code = response.status_code
+        default_code = error_code_from_http_status(status_code)
         code = str(source.get("code") or default_code)
         message = str(source.get("message") or detail or error or "Compile API request failed")
+        reason = f"HTTP {status_code} {path}: {message}"
+        if request_id and str(request_id) not in reason:
+            reason += f" (request_id={request_id})"
         raise ExternalTaskError(
             code,
-            message,
-            transient=response.status_code in {408, 425, 429} or response.status_code >= 500,
+            reason,
+            transient=status_code >= HTTPStatus.INTERNAL_SERVER_ERROR
+            or status_code in _RETRYABLE_CLIENT_STATUSES,
         )
 
     @staticmethod
@@ -892,13 +884,9 @@ class CompileService:
         task: TaskRecord,
         snapshot: ExternalTaskSnapshot,
     ) -> ExternalTaskSnapshot:
-        """Finalize local output and skip archival after a Runtime session 404."""
+        """Finalize local output and archive the Runtime session."""
         session_id = task.auth.get("external_task_id")
-        if (
-            session_id
-            and snapshot.status in _TERMINAL_STATUSES
-            and task.meta.get("compile_runtime_http_status") != 404
-        ):
+        if session_id and snapshot.status in _TERMINAL_STATUSES:
             try:
                 await self._client().archive(
                     session_id,
@@ -1009,20 +997,7 @@ class CompileService:
             if failure is not None
             else ExternalTaskSnapshot(status="cancelled")
         )
-        rejected = (
-            task.stage == "submitting"
-            and isinstance(failure, ExternalTaskError)
-            and not isinstance(failure, ExternalTaskRetryExhaustedError)
-            and not failure.transient
-            and failure.code
-            in {
-                "INVALID_ARGUMENT",
-                "NOT_FOUND",
-                "PERMISSION_DENIED",
-                "UNAUTHENTICATED",
-                "OperationConflict",
-            }
-        )
+        rejected = task.stage == "submitting" and failure is not None
         if external_task_id is None and (task.stage in {None, "queued"} or rejected):
             return ExternalTaskCancellation(None, outcome)
         if external_task_id is None:
@@ -1549,11 +1524,7 @@ class CompileService:
             status=status,
             stage=task.stage,
             result=task.result,
-            meta={
-                key: value
-                for key, value in task.meta.items()
-                if key != "compile_runtime_http_status"
-            },
+            meta=task.meta,
             error_code=error_code,
             error_message=error_message,
         )

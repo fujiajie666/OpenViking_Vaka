@@ -1730,11 +1730,8 @@ class CompileLifecycle:
             return self._finished_snapshot(run, snapshot.error_code)
         target = task.meta["request"]["to"]
         meta = run["meta"]
-        if (
-            not task.has_compile_dependency_failure()
-            and await get_task_tracker().is_cancellation_requested(
-                task.task_id, account_id=task.account_id, user_id=task.user_id
-            )
+        if not snapshot.terminal_failure and await get_task_tracker().is_cancellation_requested(
+            task.task_id, account_id=task.account_id, user_id=task.user_id
         ):
             snapshot = ExternalTaskSnapshot(status="cancelled")
         try:
