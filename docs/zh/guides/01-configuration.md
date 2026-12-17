@@ -987,6 +987,7 @@ VLM 的 `model` 填写对应的方舟模型 endpoint ID。`video_fps` 仅用于�
 {
   "bot": {
     "compile": {
+      "worker_concurrency": 3,
       "map_concurrency": 8,
       "shuffle_concurrency": 4,
       "shuffle_batch_size": 4,
@@ -998,12 +999,13 @@ VLM 的 `model` 填写对应的方舟模型 endpoint ID。`video_fps` 仅用于�
 
 | 字段 | 默认值 | 说明 |
 |------|--------|------|
-| `map_concurrency` | 继承 `vlm.max_concurrent` | Map 提取工作并发数 |
-| `shuffle_concurrency` | 继承 `vlm.max_concurrent` | Shuffle 路由工作及 embedding 批次并发数 |
+| `worker_concurrency` | `3` | 单个 Compile 任务的并发工作数，与 `vlm.max_concurrent` 独立 |
+| `map_concurrency` | 继承 `worker_concurrency` | Map 提取工作并发数 |
+| `shuffle_concurrency` | 继承 `worker_concurrency` | Shuffle 路由工作及 embedding 批次并发数 |
 | `shuffle_batch_size` | `4` | 每次 Shuffle 路由请求的主记录数上限；与并发数、字符软预算独立 |
-| `reduce_concurrency` | 继承 `vlm.max_concurrent` | Reduce 工作并发数；同路径候选的最终 merge 复用此值 |
+| `reduce_concurrency` | 继承 `worker_concurrency` | Reduce 工作并发数；同路径候选的最终 merge 复用此值 |
 
-三个并发配置项必须为正整数；省略或设为 `null` 时继承默认值。`shuffle_batch_size` 必须为正整数，省略时为 `4`，不接受 `null`。路由逐条保存合法结果，仅失败记录重新组批重试，最后一次降为单条；每条记录最多尝试三轮。修改后需重启 VikingBot 服务。一个 VikingBot 服务内的所有 Compile 任务仍共享 `vlm.max_concurrent` 限制的模型请求容量，因此提高阶段并发不会突破这一总上限。Embedding 请求另受 embedding 服务的并发限制。恢复任务默认使用相同的 reduce 配置，显式 `--concurrency` 可覆盖恢复并发数。
+并发配置项必须为正整数；阶段配置省略或设为 `null` 时继承 `worker_concurrency`。`shuffle_batch_size` 必须为正整数，省略时为 `4`，不接受 `null`。路由逐条保存合法结果，仅失败记录重新组批重试，最后一次降为单条；每条记录最多尝试三轮。修改后需重启 VikingBot 服务。一个 VikingBot 服务内的所有 Compile 任务仍共享 `vlm.max_concurrent` 限制的模型请求容量，单任务并发与多任务叠加都不会突破这一总上限。Embedding 请求另受 embedding 服务的并发限制。恢复任务默认使用相同的 reduce 配置，显式 `--concurrency` 可覆盖恢复并发数。
 
 Compile 继承模型的 thinking 和 reasoning 配置。模型请求使用有效模型超时配置（`bot.agents.timeout` 或继承的 `vlm.timeout`）。
 
@@ -1191,8 +1193,8 @@ Account 已配置时，远端认证失败不会回退到 Cluster Key。普通 ad
 远端 ID；权限错误直接失败，不重新提交或尝试其他凭证。
 
 上传、提交和轮询使用 `Authorization: Bearer <解析服务 key>` 鉴权。部署设置了
-`OV_RESOURCE_ID` 时，这些请求还会通过 `X-OpenViking-Resource-Id` 发送知识库 ID。
-环境变量为空时取 `server.ttl_adapter.config.resource_id`，两者都为空时省略该头。
+`OV_RESOURCE_ID` 时，这些请求还会通过 `X-OpenViking-Resource-Id` 发送知识库 ID；
+环境变量为空时省略该头。
 重定向后的请求也会携带资源 ID。结果 ZIP 下载不携带这两个头。
 
 内置文件配置源通过 AGFS 持久化 Account 配置，开启 `encryption.enabled=true`
@@ -1486,6 +1488,10 @@ PostgreSQL 最多 47 个字符。共享 Compile 数据的实例须使用相同�
 
 切换后端不会自动迁移已有配置或历史。已有部署切换前应先停止 Compile 写入并迁移数据。
 初始化脚本和 SQLite 自动建表均不会升级已有 SQL 表。
+
+旧版本创建的 MySQL 或 PostgreSQL 库，在启动新版本的 OpenViking 之前，需按编号顺序
+执行 `openviking/service/sql/changes/` 下该库尚未执行过的 Compile 脚本。文件名以
+`_postgres.sql` 结尾的脚本用于 PostgreSQL，其余 Compile 脚本用于 MySQL。
 
 #### watch_store
 
@@ -2489,6 +2495,31 @@ Account 查询索引使用由账号密钥派生的 HMAC。
 记录仍可读取，HTTP 协议和数据库表结构保持不变。
 HTTP 存储不在共享客户端配置 account、user、peer 或请求 ID。每次调用通过
 `X-Request-ID` 透传当前日志上下文的请求 ID，没有上下文时生成新 ID，并保留服务鉴权。
+
+SQLite 模式也可统一配置四类元数据存储，安装 `pip install 'openviking[sqlite]'`：
+
+```json
+{
+  "storage": {
+    "meta_store": {
+      "provider": "sqlite",
+      "params": {
+        "encryption_key": "<Base64 编码的 32 字节密钥>",
+        "busy_timeout_ms": 5000
+      }
+    }
+  }
+}
+```
+
+`encryption_key` 必填，为 Base64 编码的 32 字节密钥，用于 Watch 私密状态；
+Account 保持默认哈希存储。`busy_timeout_ms` 可选，须为正整数，默认 5000。
+四个数据库均位于 `storage.workspace` 下，相对路径为 `_system/accounts.db`、
+`task_store/tasks.db`、`_system/watch/watch.db`、`compile_store/compile.db`。
+需要自定义数据库路径或账号凭据加密时，使用各 Store 的独立配置。切换统一入口时
+沿用原路径、Watch 密钥和 `service_name`。不要同时配置各 Store 后端；账号策略保留
+`server.account_store.bootstrap_default_account`，不支持 `read_only: true`。
+此模式用于单机单服务实例，数据库应放在本地磁盘。
 
 安装 MySQL extra 后，通过顶层 `service_name` 配置部署名称。该值会写入每张
 Account Store 表的 `service_name` 列，并在多个 OpenViking 集群共用一个数据库时
